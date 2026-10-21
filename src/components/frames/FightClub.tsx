@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useInView, useReducedMotion } from 'framer-mot
 import { Reveal, ScribbleUnderline } from '../ui'
 import { fightClub } from '../../data/portfolio'
 import { sound } from '../../audio/engine'
-import { Reel, Credits, Story, marked } from './Reel'
+import { Reel, Credits, Story, ScreenGlow, Leader, marked } from './Reel'
 
 // ─────────────────────────────────────────────────────────────
 //  Reel 02 · Fight Club — my journey, told in rounds. The words live
@@ -420,74 +420,79 @@ function Projector() {
 
   return (
     <div>
-      <div ref={screen} className="relative aspect-square w-full overflow-hidden rounded-xl border-2 border-ink sm:aspect-[4/3]">
-        <div className="absolute inset-0" style={{ background: GRADE.basement }} />
-        <motion.div
-          className="absolute inset-0"
-          style={{ background: GRADE.twist }}
-          initial={false}
-          animate={{ opacity: twist ? 1 : 0 }}
-          transition={{ duration: reduce ? 0 : 1.1 }}
-        />
+      <div className="relative">
+        <ScreenGlow color={twist ? 'rgba(247,131,172,.32)' : round === PRE ? 'rgba(170,190,110,.12)' : 'rgba(190,205,120,.2)'} reduce={reduce} />
+        <div ref={screen} className="relative aspect-square w-full overflow-hidden rounded-xl border-2 border-ink sm:aspect-[4/3]">
+          <div className="absolute inset-0" style={{ background: GRADE.basement }} />
+          <motion.div
+            className="absolute inset-0"
+            style={{ background: GRADE.twist }}
+            initial={false}
+            animate={{ opacity: twist ? 1 : 0 }}
+            transition={{ duration: reduce ? 0 : 1.1 }}
+          />
 
-        <div className="absolute inset-x-4 bottom-14 top-9">
-          <Basement round={round} twist={twist} lit={inView} reduce={reduce} />
-        </div>
+          <div className="absolute inset-x-4 bottom-14 top-9">
+            <Basement round={round} twist={twist} lit={inView} reduce={reduce} />
+          </div>
 
-        {/* the title card, before the first bell */}
-        <AnimatePresence>
-          {round === PRE && (
-            <motion.div
-              className="pointer-events-none absolute inset-x-0 bottom-16 flex flex-col items-center text-center"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.25 } }}
-            >
-              <span className="font-pixel text-[7px] uppercase tracking-[0.3em] text-paper/50">tonight's card</span>
-              <span className="crayon mt-1 font-marker text-5xl font-bold leading-none text-paper sm:text-6xl" style={{ textShadow: '0 0 24px rgba(247,131,172,.4)' }}>
-                my journey
-              </span>
-              <span className="mt-1.5 font-pixel text-[8px] uppercase tracking-widest" style={{ color: ACCENT }}>
-                in five rounds
-              </span>
-            </motion.div>
-          )}
-        </AnimatePresence>
+          {/* the title card, before the first bell */}
+          <AnimatePresence>
+            {round === PRE && (
+              <motion.div
+                className="pointer-events-none absolute inset-x-0 bottom-16 flex flex-col items-center text-center"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.25 } }}
+              >
+                <span className="font-pixel text-[7px] uppercase tracking-[0.3em] text-paper/50">tonight's card</span>
+                <span className="crayon mt-1 font-marker text-5xl font-bold leading-none text-paper sm:text-6xl" style={{ textShadow: '0 0 24px rgba(247,131,172,.4)' }}>
+                  my journey
+                </span>
+                <span className="mt-1.5 font-pixel text-[8px] uppercase tracking-widest" style={{ color: ACCENT }}>
+                  in five rounds
+                </span>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-        {splice && <Splice />}
+          {splice && <Splice />}
 
-        {/* grain, a stray scratch, vignette */}
-        <div className="film-grain pointer-events-none absolute inset-0" />
-        <div className="film-scratch pointer-events-none" />
-        <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,.6) 100%)' }} />
+          {/* grain, a stray scratch, vignette */}
+          <div className="film-grain pointer-events-none absolute inset-0" />
+          <div className="film-scratch pointer-events-none" />
+          <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,.6) 100%)' }} />
 
-        {/* HUD */}
-        <div className="absolute inset-x-3 top-3 flex items-start justify-between font-pixel text-[7px] uppercase tracking-wider">
-          <span style={{ color: round === PRE ? 'rgba(251,246,233,.45)' : ACCENT }}>
-            {round === PRE ? '○ pre-fight' : `● round ${round + 1} / ${rounds.length}`}
-          </span>
-          <span className="flex items-center gap-1.5 text-paper/45">
-            grit
-            <span className="flex gap-0.5">
-              {rounds.map((_, i) => (
-                <span
-                  key={i}
-                  className="h-1.5 w-2.5 rounded-[1px] transition-colors duration-500"
-                  style={{ background: i <= round ? ACCENT : 'rgba(255,255,255,.14)' }}
-                />
-              ))}
+          {/* HUD */}
+          <div className="absolute inset-x-3 top-3 flex items-start justify-between font-pixel text-[7px] uppercase tracking-wider">
+            <span style={{ color: round === PRE ? 'rgba(251,246,233,.45)' : ACCENT }}>
+              {round === PRE ? '○ pre-fight' : `● round ${round + 1} / ${rounds.length}`}
             </span>
-          </span>
-        </div>
-        <span className={`cue-mark absolute right-4 top-9 transition-opacity duration-75 ${cue ? 'opacity-100' : 'opacity-0'}`} aria-hidden="true" />
+            <span className="flex items-center gap-1.5 text-paper/45">
+              grit
+              <span className="flex gap-0.5">
+                {rounds.map((_, i) => (
+                  <span
+                    key={i}
+                    className="h-1.5 w-2.5 rounded-[1px] transition-colors duration-500"
+                    style={{ background: i <= round ? ACCENT : 'rgba(255,255,255,.14)' }}
+                  />
+                ))}
+              </span>
+            </span>
+          </div>
+          <span className={`cue-mark absolute right-4 top-9 transition-opacity duration-75 ${cue ? 'opacity-100' : 'opacity-0'}`} aria-hidden="true" />
 
-        <p
-          aria-live="polite"
-          className="absolute inset-x-3 bottom-2.5 text-center font-hand text-sm leading-snug transition-colors duration-700 sm:text-base"
-          style={{ color: twist ? '#ffdeeb' : 'rgba(238,242,205,.72)' }}
-        >
-          {SUBTITLES[round + 1]}
-        </p>
+          <p
+            aria-live="polite"
+            className="absolute inset-x-3 bottom-2.5 text-center font-hand text-sm leading-snug transition-colors duration-700 sm:text-base"
+            style={{ color: twist ? '#ffdeeb' : 'rgba(238,242,205,.72)' }}
+          >
+            {SUBTITLES[round + 1]}
+          </p>
+
+          <Leader />
+        </div>
       </div>
 
       {/* my side of each round. Every card is stacked in the sizer, so it never jumps */}
@@ -617,14 +622,17 @@ export default function FightClubReel() {
   return (
     <>
       <Reveal>
-        <Reel label="Midnight screening" number="Reel 02">
-          <div className="grid grid-cols-1 gap-8 md:grid-cols-[1fr_1.05fr] md:items-center">
+        <Reel id="reel-02" label="Midnight screening" number="Reel 02" title={title} accent={ACCENT}>
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-[1fr_1.05fr] md:items-start">
             <div>
               <Credits badge="Double feature" title={title} year={year} director={director} hook={hook} accent={ACCENT} glow="247,131,172" />
               <Story paragraphs={story} highlights={highlights} swipe={SWIPE} />
             </div>
 
-            <Projector />
+            {/* the screen stays put while the story scrolls by */}
+            <div className="md:sticky md:top-24">
+              <Projector />
+            </div>
           </div>
         </Reel>
       </Reveal>

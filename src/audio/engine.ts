@@ -233,6 +233,20 @@ class AudioEngine {
     this.noiseSweep(0.6, 1600, 200, 0.02)
   }
 
+  /** perfect recall — every number you remember lands a step higher up a pentatonic run */
+  recall(step: number) {
+    if (!this.ctx || this.muted) return
+    const run = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98, 1760, 2093]
+    this.blip(run[Math.min(step, run.length - 1)], 0.14, 'triangle', 0.07)
+  }
+
+  /** a blackout — the picture cuts: a low thud under a burst of static */
+  blackout() {
+    if (!this.ctx || this.muted) return
+    this.blip(160, 0.45, 'sawtooth', 0.07, 40)
+    this.noiseSweep(0.4, 2400, 300, 0.04)
+  }
+
   /** ding-ding — two strikes on a ring bell. Inharmonic partials are what make it read as brass. */
   bell() {
     if (!this.ctx || this.muted) return
@@ -400,6 +414,7 @@ let lastHover: Element | null = null
 
 function playForElement(el: Element) {
   const kind = (el as HTMLElement).dataset?.sfx
+  if (kind === 'none') return // plays its own sounds
   if (kind === 'inventory') sound.inventory()
   else if (kind === 'quest') sound.quest()
   else if (kind === 'note') sound.chime()
@@ -430,7 +445,7 @@ export function attachSound() {
     'pointerdown',
     (e) => {
       const el = (e.target as Element)?.closest?.('a,button,[data-sfx]')
-      if (el) sound.click()
+      if (el && (el as HTMLElement).dataset.sfx !== 'none') sound.click()
     },
     { passive: true },
   )

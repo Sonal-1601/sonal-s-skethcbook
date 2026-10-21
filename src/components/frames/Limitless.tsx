@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Reveal, ScribbleUnderline } from '../ui'
 import { limitless } from '../../data/portfolio'
 import { forest } from '../../data/forest'
 import { writing, hasWriting } from '../../data/writing'
 import { sound } from '../../audio/engine'
-import { Reel, Credits, Story, marked } from './Reel'
+import { Reel, Credits, Story, ScreenGlow, Leader, marked } from './Reel'
 
 // ─────────────────────────────────────────────────────────────
 //  Reel 01 · Limitless. The words live in `limitless`
@@ -227,41 +227,46 @@ function Projector() {
 
   return (
     <div>
-      <div className="relative aspect-square w-full overflow-hidden rounded-xl border-2 border-ink sm:aspect-[4/3]">
-        {/* cold grade underneath, warm grade fading over it */}
-        <div className="absolute inset-0" style={{ background: COLD.bg }} />
-        <motion.div
-          className="absolute inset-0"
-          style={{ background: WARM.bg }}
-          initial={false}
-          animate={{ opacity: on ? 1 : 0 }}
-          transition={{ duration: reduce ? 0 : 0.9 }}
-        />
+      <div className="relative">
+        <ScreenGlow color={on ? 'rgba(255,169,77,.34)' : phase === 'crashed' ? 'rgba(255,107,107,.14)' : 'rgba(116,140,200,.18)'} reduce={reduce} />
+        <div className="relative aspect-square w-full overflow-hidden rounded-xl border-2 border-ink sm:aspect-[4/3]">
+          {/* cold grade underneath, warm grade fading over it */}
+          <div className="absolute inset-0" style={{ background: COLD.bg }} />
+          <motion.div
+            className="absolute inset-0"
+            style={{ background: WARM.bg }}
+            initial={false}
+            animate={{ opacity: on ? 1 : 0 }}
+            transition={{ duration: reduce ? 0 : 0.9 }}
+          />
 
-        {/* kept clear of the HUD above and the subtitles below */}
-        <div className="absolute inset-x-4 bottom-14 top-9">
-          <Brain on={on} dose={dose} reduce={reduce} />
+          {/* kept clear of the HUD above and the subtitles below */}
+          <div className="absolute inset-x-4 bottom-14 top-9">
+            <Brain on={on} dose={dose} reduce={reduce} />
+          </div>
+
+          {/* vignette + projector scanlines */}
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, transparent 52%, rgba(0,0,0,.55) 100%),' +
+                'repeating-linear-gradient(0deg, rgba(255,255,255,.028) 0 1px, transparent 1px 3px)',
+            }}
+          />
+
+          {/* HUD */}
+          <div className="absolute inset-x-3 top-3 flex items-start justify-between font-pixel text-[7px] uppercase tracking-wider">
+            <BuffHud phase={phase} dose={dose} />
+            <span className={on ? 'text-gold' : 'text-paper/45'}>brain access · {on ? '100' : '20'}%</span>
+          </div>
+
+          <p aria-live="polite" className={`absolute inset-x-3 bottom-2.5 text-center font-hand text-sm leading-snug sm:text-base ${on ? 'text-[#ffe8cc]' : 'text-paper/60'}`}>
+            {CAPTION[phase]}
+          </p>
+
+          <Leader />
         </div>
-
-        {/* vignette + projector scanlines */}
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(ellipse at center, transparent 52%, rgba(0,0,0,.55) 100%),' +
-              'repeating-linear-gradient(0deg, rgba(255,255,255,.028) 0 1px, transparent 1px 3px)',
-          }}
-        />
-
-        {/* HUD */}
-        <div className="absolute inset-x-3 top-3 flex items-start justify-between font-pixel text-[7px] uppercase tracking-wider">
-          <BuffHud phase={phase} dose={dose} />
-          <span className={on ? 'text-gold' : 'text-paper/45'}>brain access · {on ? '100' : '20'}%</span>
-        </div>
-
-        <p aria-live="polite" className={`absolute inset-x-3 bottom-2.5 text-center font-hand text-sm leading-snug sm:text-base ${on ? 'text-[#ffe8cc]' : 'text-paper/60'}`}>
-          {CAPTION[phase]}
-        </p>
       </div>
 
       <div className="mt-4 flex justify-center">
@@ -341,6 +346,456 @@ function Formula() {
   )
 }
 
+/* ── post-credits: Perfect Recall ────────────────────────────── */
+//  On NZT, Eddie can pull up anything he's ever read, heard or seen,
+//  so the bonus scene is a memory test dressed in the film's tricks:
+//  numbers that go dark the moment you start, the gold grade on a
+//  pill, a fractal zoom between boards, blackouts when you slip, a
+//  stash that runs out, and letters raining down like the night he
+//  writes the book. Hit 100% clean for his ending — the edge without
+//  the pill.
+
+const COLS = 5
+const ROWS = 4
+const ROUNDS = 8 // 20% → 100%, ten points a board
+const FIRST = 4 // numbers on the first board; one more every board after
+const LIVES = 3
+const PILLS = 2
+const BEST_KEY = 'sonal.recall.best'
+
+type Play = 'idle' | 'show' | 'recall' | 'blackout' | 'cleared' | 'won' | 'over'
+
+const TILE = {
+  cold: { bg: '#26314b', edge: '#6f7da0', fg: '#dbe4ff' },
+  warm: { bg: '#4a2e10', edge: ACCENT, fg: '#fff3bf' },
+}
+
+const RULES = [
+  'Numbers land on the board. Tap them in order, starting at 1.',
+  'The moment you tap 1, the rest go dark. From there it’s all memory.',
+  'Clear a board for +10% brain access. Eight boards gets you to 100%.',
+  'Tap the wrong one and you black out. Three blackouts and you’ve lost time.',
+  'Two NZT pills in the stash, each keeps one board crystal clear. Hit 100% without them for the real ending.',
+]
+
+// `count` distinct cells, shuffled: cells[k] is where number k + 1 sits
+function scatter(count: number): number[] {
+  const all = Array.from({ length: COLS * ROWS }, (_, i) => i)
+  for (let i = all.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[all[i], all[j]] = [all[j], all[i]]
+  }
+  return all.slice(0, count)
+}
+
+// a cell's centre on the 100-unit grid the wiring is drawn on
+const centre = (cell: number) => `${(cell % COLS) * 100 + 50},${Math.floor(cell / COLS) * 100 + 50}`
+
+function readBest() {
+  try {
+    return Number(localStorage.getItem(BEST_KEY)) || 0
+  } catch {
+    return 0
+  }
+}
+
+function saveBest(v: number) {
+  try {
+    localStorage.setItem(BEST_KEY, String(v))
+  } catch {
+    // private mode: the best just won't stick
+  }
+}
+
+function PerfectRecall() {
+  const reduce = useReducedMotion() ?? false
+  const [play, setPlay] = useState<Play>('idle')
+  const [round, setRound] = useState(1)
+  const [cells, setCells] = useState(() => scatter(FIRST))
+  const [next, setNext] = useState(0) // numbers recalled so far on this board
+  const [miss, setMiss] = useState(-1) // the cell that caused the blackout
+  const [blackouts, setBlackouts] = useState(0)
+  const [pills, setPills] = useState(PILLS)
+  const [nzt, setNzt] = useState(false) // a pill is working this board
+  const [board, setBoard] = useState(0) // bumps per fresh board, so the zoom replays
+  const [best, setBest] = useState(0)
+  const [newBest, setNewBest] = useState(false)
+
+  useEffect(() => setBest(readBest()), [])
+
+  const live = play === 'show' || play === 'recall'
+  const cleared = play === 'won' ? ROUNDS : play === 'cleared' ? round : round - 1
+  const access = 20 + cleared * (80 / ROUNDS)
+  const used = PILLS - pills
+  const warm = nzt || play === 'won'
+  const tile = warm ? TILE.warm : TILE.cold
+
+  // which number (0-based) sits in each cell, -1 where it's empty
+  const slot = useMemo(() => {
+    const s = Array<number>(COLS * ROWS).fill(-1)
+    cells.forEach((c, k) => (s[c] = k))
+    return s
+  }, [cells])
+
+  const lay = (r: number) => {
+    setCells(scatter(FIRST + r - 1))
+    setNext(0)
+    setMiss(-1)
+    setNzt(false)
+    setBoard((b) => b + 1)
+    setPlay('show')
+  }
+
+  const start = () => {
+    sound.startJingle()
+    setRound(1)
+    setBlackouts(0)
+    setPills(PILLS)
+    setNewBest(false)
+    lay(1)
+  }
+
+  const tap = (cell: number) => {
+    if (!live) return
+    const k = slot[cell]
+    if (k < next) return // already recalled
+    if (k === next) {
+      sound.recall(k)
+      setNext(k + 1)
+      if (k + 1 < cells.length) return setPlay('recall')
+      if (round === ROUNDS) {
+        sound.startJingle()
+        setPlay('won')
+      } else {
+        sound.chime()
+        setPlay('cleared')
+      }
+      return
+    }
+    sound.blackout()
+    setMiss(cell)
+    setBlackouts((b) => b + 1)
+    setPlay('blackout')
+  }
+
+  const takePill = () => {
+    if (!live || nzt || pills === 0) return
+    sound.nzt()
+    setPills((p) => p - 1)
+    setNzt(true)
+  }
+
+  // a cleared board holds a beat, then zooms through to the next one
+  useEffect(() => {
+    if (play !== 'cleared') return
+    const t = window.setTimeout(() => {
+      if (nzt) sound.comedown()
+      setRound(round + 1)
+      lay(round + 1)
+    }, 900)
+    return () => clearTimeout(t)
+  }, [play, round, nzt])
+
+  // a blackout shows you what you missed, then it's a fresh board the same size — or lights out
+  useEffect(() => {
+    if (play !== 'blackout') return
+    const t = window.setTimeout(() => {
+      if (nzt) sound.comedown()
+      if (blackouts < LIVES) return lay(round)
+      setNzt(false)
+      setPlay('over')
+    }, 1600)
+    return () => clearTimeout(t)
+  }, [play, blackouts, round, nzt])
+
+  useEffect(() => {
+    if ((play !== 'won' && play !== 'over') || access <= best) return
+    setNewBest(true)
+    setBest(access)
+    saveBest(access)
+  }, [play, access, best])
+
+  const count = cells.length
+  const caption: Record<Play, string> = {
+    idle: 'eddie remembers everything he’s ever seen. your turn.',
+    show: nzt ? 'on NZT: nothing goes dark this board ✦' : `memorise all ${count}, they vanish when you tap 1`,
+    recall: nzt ? 'crystal clear, just follow the gold ✦' : `${next} down, ${count - next} to go. from memory.`,
+    blackout: blackouts >= LIVES ? 'blackout. that was the last one…' : 'blackout. lost time. fresh board, same size',
+    cleared: `+10% · brain access ${access}%`,
+    won: used ? `100%, with ${used} NZT` : '100%, no pill required ✦',
+    over: `lights out at ${access}%`,
+  }
+
+  return (
+    <div id="perfect-recall" className="grid scroll-mt-24 grid-cols-1 gap-8 md:grid-cols-[0.85fr_1.15fr] md:items-center">
+      <div>
+        <div className="font-pixel text-[8px] uppercase tracking-widest" style={{ color: ACCENT }}>
+          🍿 post-credits scene
+        </div>
+        <h4 className="crayon mt-3 font-marker text-5xl font-bold leading-[0.9] text-paper sm:text-6xl">Perfect Recall</h4>
+        <p className="mt-3 font-hand text-lg leading-snug text-paper/70">
+          On NZT, Eddie can pull up anything he's ever read, heard or seen. Your turn — the stash is for emergencies.
+        </p>
+        <ol className="mt-5 space-y-2.5 font-sans text-[15px] leading-relaxed text-paper/75">
+          {RULES.map((r, i) => (
+            <li key={i} className="flex gap-3">
+              <span className="shrink-0 font-pixel text-[8px] leading-[24px]" style={{ color: ACCENT }}>
+                {String(i + 1).padStart(2, '0')}
+              </span>
+              <span>{r}</span>
+            </li>
+          ))}
+        </ol>
+        {best > 0 && <p className="mt-5 font-pixel text-[7px] uppercase tracking-wider text-gold">your best · {best}% brain access</p>}
+      </div>
+
+      <div>
+        <div className="relative">
+          <ScreenGlow
+            color={warm ? 'rgba(255,169,77,.34)' : play === 'blackout' || play === 'over' ? 'rgba(255,107,107,.16)' : 'rgba(116,140,200,.18)'}
+            reduce={reduce}
+          />
+          <div className="relative overflow-hidden rounded-xl border-2 border-ink">
+            <div className="absolute inset-0" style={{ background: COLD.bg }} />
+            <motion.div
+              className="absolute inset-0"
+              style={{ background: WARM.bg }}
+              initial={false}
+              animate={{ opacity: warm ? 1 : 0 }}
+              transition={{ duration: reduce ? 0 : 0.9 }}
+            />
+
+            {/* HUD */}
+            <div className="relative flex items-start justify-between px-3 pt-3 font-pixel text-[7px] uppercase tracking-wider">
+              <div className="flex flex-col gap-1.5">
+                <span className={warm ? 'text-gold' : 'text-paper/55'}>
+                  board {round}/{ROUNDS}
+                </span>
+                <span className="flex items-center gap-1 text-paper/45" aria-label={`${LIVES - blackouts} of ${LIVES} blackouts left`}>
+                  blackouts
+                  {Array.from({ length: LIVES }, (_, i) => (
+                    <span key={i} className={`h-1.5 w-1.5 rounded-full ${i < blackouts ? 'bg-coral' : 'bg-paper/25'}`} />
+                  ))}
+                </span>
+              </div>
+              <div className="flex flex-col items-end gap-1.5">
+                <span className={warm ? 'text-gold' : 'text-paper/55'}>brain access · {access}%</span>
+                <div className="h-1.5 w-24 overflow-hidden rounded-[2px] bg-black/40">
+                  <motion.div
+                    className="h-full"
+                    style={{ background: warm ? ACCENT : '#748cc8' }}
+                    initial={false}
+                    animate={{ width: `${access}%` }}
+                    transition={{ duration: reduce ? 0 : 0.5 }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* the board — each fresh one is a fractal zoom through the last */}
+            <div className="relative px-4 pb-12 pt-4 sm:px-8">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={board}
+                  className="relative mx-auto aspect-[5/4] w-full max-w-md"
+                  initial={reduce ? false : { scale: 0.55, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={reduce ? { opacity: 0, transition: { duration: 0 } } : { scale: 1.8, opacity: 0, filter: 'blur(6px)' }}
+                  transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
+                >
+                  {/* the wiring, laid down as you remember — under the tiles so it shows in the gaps */}
+                  <svg viewBox={`0 0 ${COLS * 100} ${ROWS * 100}`} className="absolute inset-0 h-full w-full" fill="none" strokeLinecap="round" aria-hidden="true">
+                    {nzt && <path d={`M${cells.map(centre).join('L')}`} stroke={WARM.signal} strokeWidth={3} strokeDasharray="2 12" opacity={0.55} />}
+                    {cells.slice(1, next).map((c, k) => (
+                      <motion.path
+                        key={k}
+                        d={`M${centre(cells[k])}L${centre(c)}`}
+                        stroke={WARM.node}
+                        strokeWidth={5}
+                        style={{ filter: 'drop-shadow(0 0 4px rgba(255,212,59,.7))' }}
+                        initial={{ pathLength: reduce ? 1 : 0 }}
+                        animate={{ pathLength: 1 }}
+                        transition={{ duration: reduce ? 0 : 0.25 }}
+                      />
+                    ))}
+                  </svg>
+
+                  <div className="relative grid h-full grid-cols-5 grid-rows-4">
+                    {slot.map((k, cell) => {
+                      if (k < 0) return <span key={cell} />
+                      const done = k < next
+                      const hidden = play === 'recall' && !nzt && !done
+                      const tone = done
+                        ? { bg: '#ffd43b', edge: '#101223', fg: '#101223' }
+                        : miss === cell
+                          ? { bg: '#ff6b6b', edge: '#101223', fg: '#101223' }
+                          : hidden
+                            ? { bg: '#fbf6e9', edge: '#101223', fg: 'transparent' }
+                            : tile
+                      return (
+                        <div key={cell} className="p-1 sm:p-1.5">
+                          <motion.button
+                            type="button"
+                            data-sfx="none"
+                            onClick={() => tap(cell)}
+                            disabled={!live || done}
+                            aria-label={hidden ? 'hidden number' : String(k + 1)}
+                            className="grid h-full w-full place-items-center rounded-lg border-2 font-sans text-xl font-extrabold tabular-nums transition-colors duration-200 enabled:hover:brightness-110 sm:text-2xl"
+                            style={{ background: tone.bg, borderColor: tone.edge, color: tone.fg, boxShadow: '2px 3px 0 rgba(0,0,0,.45)' }}
+                            animate={miss === cell && !reduce ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
+                            transition={{ duration: 0.4 }}
+                          >
+                            {hidden ? '' : k + 1}
+                          </motion.button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            {/* vignette + projector scanlines */}
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.5) 100%),' +
+                  'repeating-linear-gradient(0deg, rgba(255,255,255,.028) 0 1px, transparent 1px 3px)',
+              }}
+            />
+
+            {/* the cut to black when you slip */}
+            <AnimatePresence>
+              {play === 'blackout' && !reduce && (
+                <motion.div
+                  key={blackouts}
+                  className="pointer-events-none absolute inset-0 bg-black"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: [0, 0.92, 0] }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.6, times: [0, 0.2, 1] }}
+                />
+              )}
+            </AnimatePresence>
+
+            <p
+              aria-live="polite"
+              className={`absolute inset-x-3 bottom-2.5 text-center font-hand text-sm leading-snug sm:text-base ${warm ? 'text-[#ffe8cc]' : 'text-paper/60'}`}
+            >
+              {caption[play]}
+            </p>
+
+            <AnimatePresence>
+              {(play === 'idle' || play === 'won' || play === 'over') && (
+                <motion.div
+                  key={play}
+                  className="absolute inset-0 grid place-items-center p-5 text-center"
+                  style={{ background: play === 'won' ? 'rgba(28,18,9,.86)' : 'rgba(10,11,26,.84)' }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: reduce ? 0 : 0.35 }}
+                >
+                  {play === 'won' && !reduce && <LetterRain />}
+                  <div className="relative">
+                    {play === 'idle' && (
+                      <>
+                        <div className="font-pixel text-[7px] uppercase tracking-[0.25em] text-gold">nzt-48 · clinical trial</div>
+                        <div className="crayon mt-2 font-marker text-5xl font-bold leading-none text-paper">Perfect Recall</div>
+                        <div className="mt-2 font-hand text-base text-paper/65">
+                          {ROUNDS} boards · {LIVES} blackouts · {PILLS} pills
+                        </div>
+                      </>
+                    )}
+                    {play === 'won' && (
+                      <>
+                        <div className="font-pixel text-[7px] uppercase tracking-[0.25em] text-gold">brain access · 100%</div>
+                        <div className="crayon mt-2 font-marker text-5xl font-bold leading-none text-paper">
+                          {used ? `Limitless (with ${used} NZT)` : 'No pill required.'}
+                        </div>
+                        <p className="mx-auto mt-2 max-w-xs font-hand text-base leading-snug text-[#ffe8cc]">
+                          {used
+                            ? 'the stash got you there. now run it clean, that’s the real ending.'
+                            : 'eddie’s ending: the edge stays, the pills go. (the 20% was a myth anyway.)'}
+                        </p>
+                      </>
+                    )}
+                    {play === 'over' && (
+                      <>
+                        <div className="font-pixel text-[7px] uppercase tracking-[0.25em] text-coral">▼ blackout ×{LIVES}</div>
+                        <div className="crayon mt-2 font-marker text-5xl font-bold leading-none text-paper">You lost time.</div>
+                        <p className="mt-2 font-hand text-base text-paper/65">
+                          reached {access}% brain access{newBest ? ' · new best ✦' : best ? ` · best ${best}%` : ''}
+                        </p>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={start}
+                      className="mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 font-hand text-lg font-bold text-ink transition-transform hover:-translate-y-0.5"
+                      style={{ background: ACCENT, boxShadow: '3px 4px 0 #101223' }}
+                    >
+                      {play === 'idle' ? 'start the test ▸' : 'run it back ↻'}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+
+        <div className="mt-4 flex justify-center">
+          <button
+            type="button"
+            onClick={takePill}
+            disabled={!live || nzt || pills === 0}
+            className="inline-flex items-center gap-2 rounded-xl px-4 py-2 font-hand text-lg font-bold text-ink transition-transform enabled:hover:-translate-y-0.5 disabled:opacity-50"
+            style={{ background: ACCENT, boxShadow: '3px 4px 0 #101223' }}
+          >
+            <Pill className="h-6 w-8" />
+            {nzt ? 'crystal clear…' : pills === 0 ? 'the stash is empty' : `take NZT · ${pills} left`}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// the night he writes the book in four days: letters rain down around him
+const RAIN = 'LIMITLESSNZT48'
+
+function LetterRain() {
+  const drops = useMemo(
+    () =>
+      Array.from({ length: 34 }, (_, i) => ({
+        ch: RAIN[i % RAIN.length],
+        x: Math.random() * 96,
+        delay: Math.random() * 2.6,
+        dur: 2.4 + Math.random() * 1.8,
+        size: 14 + Math.random() * 18,
+        spin: (Math.random() - 0.5) * 120,
+      })),
+    [],
+  )
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-60" aria-hidden="true">
+      {drops.map((d, i) => (
+        <motion.span
+          key={i}
+          className="absolute font-marker font-bold"
+          style={{ left: `${d.x}%`, fontSize: d.size, color: i % 3 ? '#ffd8a8' : '#fff3bf' }}
+          initial={{ top: '-12%', rotate: 0 }}
+          animate={{ top: ['-12%', '108%'], rotate: [0, d.spin] }}
+          transition={{ duration: d.dur, delay: d.delay, repeat: Infinity, ease: 'linear' }}
+        >
+          {d.ch}
+        </motion.span>
+      ))}
+    </div>
+  )
+}
+
 /* ── the reel ────────────────────────────────────────────────── */
 
 const SWIPE = 'rgba(255,169,77,.34)'
@@ -351,9 +806,12 @@ export default function LimitlessReel() {
   return (
     <>
       <Reveal>
-        <Reel label="Feature presentation" number="Reel 01">
-          <div className="grid grid-cols-1 gap-8 md:grid-cols-[1fr_1.05fr] md:items-center">
-            <Projector />
+        <Reel id="reel-01" label="Feature presentation" number="Reel 01" title={title} accent={ACCENT}>
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-[1fr_1.05fr] md:items-start">
+            {/* the screen stays put while the story scrolls by */}
+            <div className="md:sticky md:top-24">
+              <Projector />
+            </div>
 
             <div>
               <Credits badge="Now showing" title={title} year={year} director={director} hook={hook} accent={ACCENT} glow="255,169,77" />
@@ -400,6 +858,11 @@ export default function LimitlessReel() {
         <div className="flex justify-center">
           <ScribbleUnderline color={ACCENT} width={300} delay={0.5} />
         </div>
+      </Reveal>
+
+      {/* stay through the credits */}
+      <Reveal delay={0.05} className="mt-20">
+        <PerfectRecall />
       </Reveal>
     </>
   )

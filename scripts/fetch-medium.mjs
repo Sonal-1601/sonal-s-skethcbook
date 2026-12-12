@@ -37,6 +37,12 @@ const OUT = resolve(ROOT, 'src/data/writing.generated.ts')
 const PROBE_OUT = resolve(ROOT, 'scratch/medium-probe.json')
 
 const MAX_POSTS = 6 // how many pages we tear out of the notebook
+
+// Stories a newer one replaces: left out of the log so the site only links the current version.
+// Match on Medium's post id (the hex at the end of the URL), which survives title/slug edits.
+const SUPERSEDED = [
+  '1718603b7420', // "Artist on click" (2025) → replaced by "Somewhere near you, a great artist has no gig tonight"
+]
 const EXCERPT_CHARS = 190
 const WORDS_PER_MINUTE = 265 // Medium's own reading-speed constant
 const TIMEOUT_MS = 20_000
@@ -48,7 +54,7 @@ main()
 async function main() {
   try {
     const xml = await fetchFeed()
-    const posts = parseItems(xml)
+    const posts = parseItems(xml).filter((p) => !SUPERSEDED.some((id) => p.url?.includes(id)))
 
     if (PROBE) {
       await mkdir(dirname(PROBE_OUT), { recursive: true })

@@ -149,7 +149,7 @@ export const projects: Project[] = [
     blurb: 'A platform for artists to showcase their work and connect with each other — a home base for creators.',
     tags: ['Product', 'Community', 'Design'],
     theme: 'craft',
-    demoLink: 'https://medium.com/@pandeysonal1601/artist-on-click-1718603b7420',
+    demoLink: 'https://medium.com/@pandeysonal1601/somewhere-near-you-a-great-artist-has-no-gig-tonight-2657d27687ef',
     quest: 'Main Quest',
   },
   {
